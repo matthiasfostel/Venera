@@ -193,6 +193,8 @@ void fill_descriptor_ddi(D3D12DDI_DEVICE_FUNCS_CORE_0088& table);
 
 // Heaps, resources, mapping, fences and tiles (resource_ddi.cpp).
 void fill_resource_ddi(D3D12DDI_DEVICE_FUNCS_CORE_0088& table);
+// The three slots whose resource description differs in DDI 0076's table (the rest is a prefix of 0088's).
+void fill_resource_ddi_0075(D3D12DDI_DEVICE_FUNCS_CORE_0075& table);
 void fill_resource_queue_ddi(D3D12DDI_COMMAND_QUEUE_FUNCS_CORE_0001& table);
 // The API's description of a DDI resource description.
 D3D12_RESOURCE_DESC1 resource_desc(const D3D12DDIARG_CREATERESOURCE_0088& r);

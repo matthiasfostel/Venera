@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Adapter caps (PFND3D12DDI_GETCAPS) for DDI 0092, from what vkd3d-proton reports through CheckFeatureSupport.
+// Adapter caps (PFND3D12DDI_GETCAPS) for DDI 0092 and 0076 (Windows 10's runtime, which asks for some structs in
+// older, shorter versions), from what vkd3d-proton reports through CheckFeatureSupport.
 // A feature is passed on only when the DDI functions it brings are implemented; the others stay "not supported"
 // even where vkd3d-proton has them: ray tracing (state objects, acceleration structures), mesh shaders (their
 // signatures need names from the DXIL metadata, shader_container.h), sampler feedback, enhanced barriers and render
@@ -25,6 +26,36 @@ T* payload(const D3D12DDIARG_GETCAPS& r)
     return static_cast<T*>(r.pData);
 }
 
+// A caps struct the runtime may ask for in an older version, down to `Oldest`: each version only appends fields, so
+// the answer is filled in full and the runtime gets the part it asked for.
+template <class T, class Oldest>
+class Prefix {
+public:
+    explicit Prefix(const D3D12DDIARG_GETCAPS& r) : r_(r) {}
+    ~Prefix()
+    {
+        if (ok())
+            std::memcpy(r_.pData, &full_, r_.DataSize);
+    }
+    Prefix(const Prefix&) = delete;
+    Prefix& operator=(const Prefix&) = delete;
+
+    T* get()
+    {
+        if (ok())
+            return &full_;
+        VENERA_WARN("GetCaps type=%d: DataSize %u, expected %u to %u", static_cast<int>(r_.Type), r_.DataSize,
+                    static_cast<unsigned>(sizeof(Oldest)), static_cast<unsigned>(sizeof(T)));
+        return nullptr;
+    }
+
+private:
+    bool ok() const { return r_.pData && r_.DataSize >= sizeof(Oldest) && r_.DataSize <= sizeof(T); }
+
+    const D3D12DDIARG_GETCAPS& r_;
+    T full_{};
+};
+
 bool node_zero(const D3D12DDIARG_GETCAPS& r)
 {
     return r.pInfo && *static_cast<const UINT*>(r.pInfo) == 0;
@@ -48,14 +79,18 @@ constexpr D3D12DDI_SHADER_MODEL kShaderModels[] = {
     D3D12DDI_SHADER_MODEL_6_7_RELEASE_0093,
 };
 
-// How many of kShaderModels the device supports.
-UINT shader_model_count(ID3D12Device* d)
+// The entries of kShaderModels the Windows 10 runtime (DDI 0076) knows: 5.1 and 6.0 through 6.5.
+constexpr UINT kShaderModels0076 = 7;
+
+// How many of kShaderModels the device supports (and the runtime knows).
+UINT shader_model_count(ID3D12Device* d, bool ddi_0076)
 {
     D3D12_FEATURE_DATA_SHADER_MODEL sm{D3D_SHADER_MODEL_6_7};
     if (FAILED(d->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof(sm))))
         sm.HighestShaderModel = D3D_SHADER_MODEL_5_1;
     const UINT minor = sm.HighestShaderModel >= D3D_SHADER_MODEL_6_0 ? (sm.HighestShaderModel & 0xf) : 0;
-    return sm.HighestShaderModel >= D3D_SHADER_MODEL_6_0 ? std::min<UINT>(2 + minor, ARRAYSIZE(kShaderModels)) : 1;
+    const UINT known = ddi_0076 ? kShaderModels0076 : ARRAYSIZE(kShaderModels);
+    return sm.HighestShaderModel >= D3D_SHADER_MODEL_6_0 ? std::min<UINT>(2 + minor, known) : 1;
 }
 
 // The DDI's queue flags of the API's command list types (D3D12_COMMAND_LIST_SUPPORT_FLAGS): different bits. Bundles
@@ -92,7 +127,7 @@ D3D12DDI_3DPIPELINELEVEL feature_level(ID3D12Device* d)
 
 } // namespace
 
-HRESULT get_caps(ID3D12Device* dev, const D3D12DDIARG_GETCAPS& r)
+HRESULT get_caps(ID3D12Device* dev, const D3D12DDIARG_GETCAPS& r, bool ddi_0076)
 {
     switch (r.Type) {
     case D3D12DDICAPS_TYPE_3DPIPELINESUPPORT: {
@@ -112,7 +147,7 @@ HRESULT get_caps(ID3D12Device* dev, const D3D12DDIARG_GETCAPS& r)
         // Called twice: first for the count, then with an array of that size.
         auto* d = payload<D3D12DDI_D3D12_SHADER_MODELS_DATA_0011>(r);
         if (!d || !d->pNumShaderModelsSupported) return E_INVALIDARG;
-        const UINT n = shader_model_count(dev);
+        const UINT n = shader_model_count(dev, ddi_0076);
         if (d->pShaderModelsSupported) {
             if (*d->pNumShaderModelsSupported < n) return E_INVALIDARG;
             for (UINT i = 0; i < n; i++)
@@ -122,7 +157,8 @@ HRESULT get_caps(ID3D12Device* dev, const D3D12DDIARG_GETCAPS& r)
         return S_OK;
     }
     case D3D12DDICAPS_TYPE_D3D12_OPTIONS: {
-        auto* d = payload<D3D12DDI_D3D12_OPTIONS_DATA_0089>(r);
+        Prefix<D3D12DDI_D3D12_OPTIONS_DATA_0089, D3D12DDI_D3D12_OPTIONS_DATA_0073> out(r);
+        auto* d = out.get();
         if (!d) return E_INVALIDARG;
         const auto o = feature<D3D12_FEATURE_DATA_D3D12_OPTIONS>(dev, D3D12_FEATURE_D3D12_OPTIONS);
         const auto o2 = feature<D3D12_FEATURE_DATA_D3D12_OPTIONS2>(dev, D3D12_FEATURE_D3D12_OPTIONS2);
@@ -160,7 +196,8 @@ HRESULT get_caps(ID3D12Device* dev, const D3D12DDIARG_GETCAPS& r)
         return S_OK;
     }
     case D3D12DDICAPS_TYPE_SHADER: {
-        auto* d = payload<D3D12DDI_SHADER_CAPS_0084>(r);
+        Prefix<D3D12DDI_SHADER_CAPS_0084, D3D12DDI_SHADER_CAPS_0042> out(r);
+        auto* d = out.get();
         if (!d) return E_INVALIDARG;
         const auto o = feature<D3D12_FEATURE_DATA_D3D12_OPTIONS>(dev, D3D12_FEATURE_D3D12_OPTIONS);
         const auto o1 = feature<D3D12_FEATURE_DATA_D3D12_OPTIONS1>(dev, D3D12_FEATURE_D3D12_OPTIONS1);

@@ -17,8 +17,30 @@ namespace venera::umd {
 
 namespace {
 
-// Proven against the Windows 11 runtime by other UMDs; newer versions only add tables we would stub anyway.
-constexpr UINT64 kSupportedVersions[] = {D3D12DDI_SUPPORTED_0092};
+// 0092 is proven against the Windows 11 runtime by other UMDs; newer versions only add tables we would stub anyway.
+// 0076 is the newest the Windows 10 runtime (d3d12.dll 10.0.19041) accepts (device.cpp fills its tables).
+constexpr UINT64 kSupportedVersions[] = {D3D12DDI_SUPPORTED_0092, D3D12DDI_SUPPORTED_0076};
+
+// Whether the runtime speaks DDI 0076. Known from CalcPrivateDeviceSize on; caps asked before that go by the OS:
+// Windows 10 (before build 22000) ships a runtime that stops at 0076.
+bool windows10_runtime()
+{
+    using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
+    static const bool old = [] {
+        OSVERSIONINFOW v{};
+        v.dwOSVersionInfoSize = sizeof(v);
+        auto fn = reinterpret_cast<RtlGetVersionFn>(
+            reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")));
+        return fn && fn(&v) == 0 && v.dwBuildNumber < 22000;
+    }();
+    return old;
+}
+
+// Of the versions we offer, the runtime picked 0076 (the build alone tells them apart).
+bool is_ddi_0076(UINT version)
+{
+    return (version >> 16) == D3D12DDI_BUILD_VERSION_0076;
+}
 
 // vkd3d-proton's shader cache goes to the working directory unless VKD3D_SHADER_CACHE_PATH names a folder: into
 // %LOCALAPPDATA%\Venera\D3D12Cache instead, one file per program, as native drivers keep theirs.
@@ -43,6 +65,10 @@ struct Adapter {
     viogpu::AdapterInfo info{};
     CommandListTables command_list_tables;
     std::shared_ptr<Engine> engine;
+    // 1: the runtime negotiated DDI 0076, 0: a newer one, -1: not known yet.
+    int ddi_0076 = -1;
+
+    bool old_runtime() const { return ddi_0076 < 0 ? windows10_runtime() : ddi_0076 != 0; }
 
     HRESULT bring_up()
     {
@@ -52,10 +78,11 @@ struct Adapter {
     static Adapter* from(D3D12DDI_HADAPTER h) { return static_cast<Adapter*>(h.pDrvPrivate); }
 };
 
-SIZE_T APIENTRY ddi_calc_private_device_size(D3D12DDI_HADAPTER, const D3D12DDIARG_CALCPRIVATEDEVICESIZE* args)
+SIZE_T APIENTRY ddi_calc_private_device_size(D3D12DDI_HADAPTER h, const D3D12DDIARG_CALCPRIVATEDEVICESIZE* args)
 {
     VENERA_TRACE("CalcPrivateDeviceSize interface=0x%x version=0x%x flags=0x%x", args->Interface, args->Version,
                  args->Flags);
+    Adapter::from(h)->ddi_0076 = is_ddi_0076(args->Version);
     return device_private_size();
 }
 
@@ -65,6 +92,7 @@ HRESULT APIENTRY ddi_create_device(D3D12DDI_HADAPTER h, const D3D12DDIARG_CREATE
         return E_INVALIDARG;
     VENERA_TRACE("CreateDevice interface=0x%x version=0x%x", args->Interface, args->Version);
     Adapter* a = Adapter::from(h);
+    a->ddi_0076 = is_ddi_0076(args->Version);
     HRESULT hr = a->bring_up();
     if (FAILED(hr))
         return hr;
@@ -98,7 +126,7 @@ HRESULT APIENTRY ddi_get_caps(D3D12DDI_HADAPTER h, const D3D12DDIARG_GETCAPS* ar
     Adapter* a = Adapter::from(h);
     HRESULT hr = a->bring_up();
     if (SUCCEEDED(hr))
-        hr = get_caps(a->engine->device.get(), *args);
+        hr = get_caps(a->engine->device.get(), *args, a->old_runtime());
     VENERA_TRACE("GetCaps type=%d size=%u -> 0x%08lx", static_cast<int>(args->Type), args->DataSize, hr);
     return hr;
 }

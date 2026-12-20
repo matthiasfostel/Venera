@@ -420,7 +420,63 @@ void APIENTRY copy_tile_mappings(D3D12DDI_HCOMMANDQUEUE hq, D3D12DDI_HRESOURCE d
                                    static_cast<D3D12_TILE_MAPPING_FLAGS>(flags));
 }
 
+// --- DDI 0076 (the Windows 10 runtime) ----------------------------------------------------------------------
+// Its resource description lacks the castable formats and names a legacy initial state, which we do not track
+// (kInitialState): the rest is the 0088 description field for field.
+D3D12DDIARG_CREATERESOURCE_0088 upgrade(const D3D12DDIARG_CREATERESOURCE_0075& r)
+{
+    D3D12DDIARG_CREATERESOURCE_0088 n{};
+    n.ReuseBufferGPUVA = r.ReuseBufferGPUVA;
+    n.ResourceType = r.ResourceType;
+    n.Width = r.Width;
+    n.Height = r.Height;
+    n.DepthOrArraySize = r.DepthOrArraySize;
+    n.MipLevels = r.MipLevels;
+    n.Format = r.Format;
+    n.SampleDesc = r.SampleDesc;
+    n.Layout = r.Layout;
+    n.Flags = r.Flags;
+    n.InitialBarrierLayout = D3D12DDI_BARRIER_LAYOUT_UNDEFINED;
+    n.pRowMajorLayout = r.pRowMajorLayout;
+    n.SamplerFeedbackMipRegion = r.SamplerFeedbackMipRegion;
+    return n;
+}
+
+D3D12DDI_HEAP_AND_RESOURCE_SIZES APIENTRY calc_private_heap_and_resource_sizes_0075(
+    D3D12DDI_HDEVICE h, const D3D12DDIARG_CREATEHEAP_0001* heap, const D3D12DDIARG_CREATERESOURCE_0075*,
+    D3D12DDI_HPROTECTEDRESOURCESESSION_0030 session)
+{
+    return calc_private_heap_and_resource_sizes(h, heap, nullptr, session);
+}
+
+HRESULT APIENTRY create_heap_and_resource_0075(D3D12DDI_HDEVICE h, const D3D12DDIARG_CREATEHEAP_0001* heap,
+                                               D3D12DDI_HHEAP hh, D3D12DDI_HRTRESOURCE rt_resource,
+                                               const D3D12DDIARG_CREATERESOURCE_0075* resource,
+                                               const D3D12DDI_CLEAR_VALUES* clear,
+                                               D3D12DDI_HPROTECTEDRESOURCESESSION_0030 session, D3D12DDI_HRESOURCE hr_)
+{
+    if (!resource)
+        return create_heap_and_resource(h, heap, hh, rt_resource, nullptr, clear, session, hr_);
+    const D3D12DDIARG_CREATERESOURCE_0088 r = upgrade(*resource);
+    return create_heap_and_resource(h, heap, hh, rt_resource, &r, clear, session, hr_);
+}
+
+void APIENTRY check_resource_allocation_info_0075(D3D12DDI_HDEVICE h, const D3D12DDIARG_CREATERESOURCE_0075* resource,
+                                                  D3D12DDI_RESOURCE_OPTIMIZATION_FLAGS flags, UINT32 alignment,
+                                                  UINT nodes, D3D12DDI_RESOURCE_ALLOCATION_INFO_0022* info)
+{
+    const D3D12DDIARG_CREATERESOURCE_0088 r = upgrade(*resource);
+    check_resource_allocation_info(h, &r, flags, alignment, nodes, info);
+}
+
 } // namespace
+
+void fill_resource_ddi_0075(D3D12DDI_DEVICE_FUNCS_CORE_0075& t)
+{
+    t.pfnCalcPrivateHeapAndResourceSizes = calc_private_heap_and_resource_sizes_0075;
+    t.pfnCreateHeapAndResource = create_heap_and_resource_0075;
+    t.pfnCheckResourceAllocationInfo = check_resource_allocation_info_0075;
+}
 
 void fill_resource_ddi(D3D12DDI_DEVICE_FUNCS_CORE_0088& t)
 {
