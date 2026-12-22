@@ -1,0 +1,73 @@
+From: Yiwei Zhang <zzyiwei@chromium.org>
+Subject: venus: avoid renderer semaphore wait upon temp payload export
+
+Per spec: If the semaphore was using a temporarily imported payload, the
+semaphore’s prior permanent payload will be restored.
+
+We need that previously because we have falsely performed a semaphore
+wait even for imported sync. Now we can relax SYNC_FD import requirement
+for SYNC_FD external semaphore support.
+
+Cc: mesa-stable
+(cherry picked from commit 764ef10d08419474b17773d86f4c2ee3d85449d3)
+
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/42986>
+
+Backported in Mesa 26.1.x as 15ef34a30595e9a937fe6090ef37fb37778bd968.
+
+diff --git a/src/virtio/vulkan/vn_physical_device.c b/src/virtio/vulkan/vn_physical_device.c
+index 18be6ab..44bee39 100644
+--- a/src/virtio/vulkan/vn_physical_device.c
++++ b/src/virtio/vulkan/vn_physical_device.c
+@@ -1178,7 +1178,6 @@ vn_physical_device_get_native_extensions(
+    }
+ 
+    if (physical_dev->instance->renderer->info.has_external_sync &&
+-       physical_dev->renderer_sync_fd.semaphore_importable &&
+        physical_dev->renderer_sync_fd.semaphore_exportable) {
+       if (physical_dev->external_binary_semaphore_handles ==
+           VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT) {
+diff --git a/src/virtio/vulkan/vn_queue.c b/src/virtio/vulkan/vn_queue.c
+index ab574e2..a8f4d47 100644
+--- a/src/virtio/vulkan/vn_queue.c
++++ b/src/virtio/vulkan/vn_queue.c
+@@ -2538,7 +2538,6 @@ vn_GetSemaphoreFdKHR(VkDevice device,
+ 
+    assert(sync_file);
+    assert(dev->physical_device->renderer_sync_fd.semaphore_exportable);
+-   assert(dev->physical_device->renderer_sync_fd.semaphore_importable);
+ 
+    int fd = -1;
+    if (payload->type == VN_SYNC_TYPE_DEVICE_ONLY) {
+@@ -2555,27 +2554,12 @@ vn_GetSemaphoreFdKHR(VkDevice device,
+       payload->fd = -1;
+    }
+ 
+-   /* When payload->type is VN_SYNC_TYPE_IMPORTED_SYNC_FD, the current
+-    * payload is from a prior temporary sync_fd import. The permanent
+-    * payload of the sempahore might be in signaled state. So we do an
+-    * import here to ensure later wait operation is legit. With resourceId
+-    * 0, renderer does a signaled sync_fd -1 payload import on the host
+-    * semaphore.
+-    */
+-   if (payload->type == VN_SYNC_TYPE_IMPORTED_SYNC_FD) {
+-      const VkImportSemaphoreResourceInfoMESA res_info = {
+-         .sType = VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_RESOURCE_INFO_MESA,
+-         .semaphore = pGetFdInfo->semaphore,
+-         .resourceId = 0,
+-      };
+-      vn_async_vkImportSemaphoreResourceMESA(dev->primary_ring, device,
+-                                             &res_info);
++   /* no need to wait for renderer side semaphore for imported sync */
++   if (payload->type != VN_SYNC_TYPE_IMPORTED_SYNC_FD) {
++      vn_async_vkWaitSemaphoreResourceMESA(dev->primary_ring, device,
++                                           pGetFdInfo->semaphore);
+    }
+ 
+-   /* perform wait operation on the host semaphore */
+-   vn_async_vkWaitSemaphoreResourceMESA(dev->primary_ring, device,
+-                                        pGetFdInfo->semaphore);
+-
+    vn_sync_payload_release(dev, &sem->temporary);
+    sem->payload = &sem->permanent;
+ 

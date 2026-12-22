@@ -1,0 +1,28 @@
+From: Yiwei Zhang <zzyiwei@chromium.org>
+Subject: venus/wsi: skip VkPresentRegionsKHR when pRegions is NULL
+
+The spec allows pRegions to be NULL while requiring swapchainCount to
+match the swapchains being presented to. So we should avoid copying from
+NULL, and it's simpler to skip VkPresentRegionsKHR entirely.
+
+Fixes: f216c109be4 ("venus: add a deep copy helper for VkPresentInfoKHR")
+(cherry picked from commit 1dbb4d0df57507ccaf994a49f60f28d772250517)
+
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/42587>
+
+Backported in Mesa 26.1.x as a50a8daabc0f18b2e2184c2e0dca9009e6fa54c7.
+
+diff --git a/src/virtio/vulkan/vn_wsi.c b/src/virtio/vulkan/vn_wsi.c
+index a59c5c7..663e640 100644
+--- a/src/virtio/vulkan/vn_wsi.c
++++ b/src/virtio/vulkan/vn_wsi.c
+@@ -569,6 +569,9 @@ vn_wsi_clone_present_info(struct vn_device *dev, const VkPresentInfoKHR *pi)
+          break;
+       case VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR:
+          pr = (void *)pnext;
++         /* drop pr when pr->pRegions is NULL */
++         if (!pr->pRegions)
++            pr = NULL;
+          break;
+       case VK_STRUCTURE_TYPE_PRESENT_ID_KHR:
+          id = (void *)pnext;

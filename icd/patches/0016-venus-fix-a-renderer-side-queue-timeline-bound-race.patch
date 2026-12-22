@@ -1,0 +1,30 @@
+From: Yiwei Zhang <zzyiwei@chromium.org>
+Subject: venus: fix a renderer side queue timeline bound race
+
+Timeline assignment has been asynchronous upon vkGetDeviceQueue2.
+However, fence submission via vq can get ahead of it for things like
+ring and vq synchronization. This change fixes vkGetDeviceQueue2 to be
+synchronous instead, which is fine since it's off the critical path.
+
+Cc: mesa-stable
+(cherry picked from commit e6734ed39ec7a085c015c0946e87dc229ffc0af7)
+
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/41676>
+
+Backported in Mesa 26.1.x as f836d39c069f768d55e076944eea7ecccaf01cfd.
+
+diff --git a/src/virtio/vulkan/vn_device.c b/src/virtio/vulkan/vn_device.c
+index 1fbbe6c..cb8805c 100644
+--- a/src/virtio/vulkan/vn_device.c
++++ b/src/virtio/vulkan/vn_device.c
+@@ -109,8 +109,8 @@ vn_queue_init(struct vn_device *dev,
+    };
+ 
+    VkQueue queue_handle = vn_queue_to_handle(queue);
+-   vn_async_vkGetDeviceQueue2(dev->primary_ring, vn_device_to_handle(dev),
+-                              &device_queue_info, &queue_handle);
++   vn_call_vkGetDeviceQueue2(dev->primary_ring, vn_device_to_handle(dev),
++                             &device_queue_info, &queue_handle);
+ 
+    return VK_SUCCESS;
+ }

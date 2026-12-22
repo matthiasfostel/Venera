@@ -1,0 +1,30 @@
+From: Yiwei Zhang <zzyiwei@chromium.org>
+Subject: venus: amend roundtrip between fence submit and wait idle
+
+The last virtgpu submission can end up with a tailing fence submit
+racing with renderer side sync thread teardown during vkDestroyDevice.
+This change ensures virtgpu side fence submits are done before the idle
+wait fence submit via the ring.
+
+Closes: https://gitlab.freedesktop.org/mesa/mesa/-/work_items/15672
+Cc: mesa-stable
+(cherry picked from commit 8bc99ecb19e7145624364548e5f2b8e8462090b9)
+
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/42587>
+
+Backported in Mesa 26.1.x as 3138c3e4c261fece2e5fab42d00f1ff776a44447.
+
+diff --git a/src/virtio/vulkan/vn_queue.c b/src/virtio/vulkan/vn_queue.c
+index 20a30c5..ab0ab45 100644
+--- a/src/virtio/vulkan/vn_queue.c
++++ b/src/virtio/vulkan/vn_queue.c
+@@ -1532,6 +1532,9 @@ vn_QueueWaitIdle(VkQueue _queue)
+          return result;
+    }
+ 
++   /* ensure the idle wait occurs after renderer fence submit */
++   vn_ring_roundtrip(dev->primary_ring);
++
+    result = vn_queue_submit(&(struct vn_queue_submission){
+       .batch_type = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+       .queue_handle = _queue,

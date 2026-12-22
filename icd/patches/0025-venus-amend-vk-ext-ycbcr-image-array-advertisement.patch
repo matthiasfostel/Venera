@@ -1,0 +1,22 @@
+From: Yiwei Zhang <zzyiwei@chromium.org>
+Subject: venus: amend VK_EXT_ycbcr_image_array advertisement
+
+Fixes: af1b4f61b53 ("venus: added passthrough extension support - Part V")
+(cherry picked from commit 41a7155bba80218d6fde9c14cf4acfc360dbd9ad)
+
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/43704>
+
+Backported in Mesa 26.1.x as 23bf95a6e8168a04611c76b8e1ccab1290ff2a1c.
+
+diff --git a/src/virtio/vulkan/vn_physical_device.c b/src/virtio/vulkan/vn_physical_device.c
+index 44bee39..df14b59 100644
+--- a/src/virtio/vulkan/vn_physical_device.c
++++ b/src/virtio/vulkan/vn_physical_device.c
+@@ -1455,6 +1455,7 @@ vn_physical_device_get_passthrough_extensions(
+       .EXT_transform_feedback = true,
+       .EXT_vertex_attribute_divisor = true,
+       .EXT_vertex_input_dynamic_state = true,
++      .EXT_ycbcr_image_arrays = true,
+ 
+       /* vendor */
+       .ARM_rasterization_order_attachment_access = true,
