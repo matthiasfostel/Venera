@@ -1,0 +1,79 @@
+From: venera_d3d12
+Subject: venus: set the semaphore feedback counter before listing its cmd
+
+vn_semaphore_get_feedback_cmd moved a recycled cmd to pending_cmds while its
+src slot still held the previous signal value, and the caller wrote the new one
+after dropping cmd_mtx. A thread querying the semaphore in between recycled the
+cmd again (signaled counter >= stale value) although it was about to be
+submitted. The next signal could then reuse it and overwrite the src slot before
+the GPU had copied it, so the feedback slot jumped to a value that was not
+signaled yet, and the async vkWaitSemaphores for that value could block the ring
+ahead of the submission that signals it.
+
+Write the slot before the cmd becomes visible in pending_cmds. Also check for a
+failed cmd allocation before using it.
+
+--- a/src/virtio/vulkan/vn_queue.c
++++ b/src/virtio/vulkan/vn_queue.c
+@@ -713,7 +713,8 @@
+ 
+ struct vn_semaphore_feedback_cmd *
+ vn_semaphore_get_feedback_cmd(struct vn_device *dev,
+-                              struct vn_semaphore *sem);
++                              struct vn_semaphore *sem,
++                              uint64_t counter);
+ 
+ static VkResult
+ vn_queue_submission_add_semaphore_feedback(struct vn_queue_submission *submit,
+@@ -728,15 +729,13 @@
+ 
+    VK_FROM_HANDLE(vk_queue, queue_vk, submit->queue_handle);
+    struct vn_device *dev = vn_device_from_vk(queue_vk->base.device);
++   const uint64_t counter =
++      vn_get_signal_semaphore_counter(submit, batch_index, signal_index);
+    struct vn_semaphore_feedback_cmd *sfb_cmd =
+-      vn_semaphore_get_feedback_cmd(dev, sem);
++      vn_semaphore_get_feedback_cmd(dev, sem, counter);
+    if (!sfb_cmd)
+       return VK_ERROR_OUT_OF_HOST_MEMORY;
+ 
+-   const uint64_t counter =
+-      vn_get_signal_semaphore_counter(submit, batch_index, signal_index);
+-   vn_feedback_set_counter(sfb_cmd->src_slot, counter);
+-
+    VkCommandBuffer sfb_cmd_handle = VK_NULL_HANDLE;
+    for (uint32_t i = 0; i < dev->queue_family_count; i++) {
+       if (dev->queue_families[i] == queue_vk->queue_family_index) {
+@@ -2077,7 +2076,9 @@
+ }
+ 
+ struct vn_semaphore_feedback_cmd *
+-vn_semaphore_get_feedback_cmd(struct vn_device *dev, struct vn_semaphore *sem)
++vn_semaphore_get_feedback_cmd(struct vn_device *dev,
++                              struct vn_semaphore *sem,
++                              uint64_t counter)
+ {
+    struct vn_semaphore_feedback_cmd *sfb_cmd = NULL;
+ 
+@@ -2085,6 +2086,10 @@
+    if (!list_is_empty(&sem->feedback.free_cmds)) {
+       sfb_cmd = list_first_entry(&sem->feedback.free_cmds,
+                                  struct vn_semaphore_feedback_cmd, head);
++      /* The pending list is recycled by comparing src slots with the signaled
++       * counter, so the slot must hold the new value before the cmd is listed.
++       */
++      vn_feedback_set_counter(sfb_cmd->src_slot, counter);
+       list_move_to(&sfb_cmd->head, &sem->feedback.pending_cmds);
+       sem->feedback.free_cmd_count--;
+    }
+@@ -2092,6 +2097,10 @@
+ 
+    if (!sfb_cmd) {
+       sfb_cmd = vn_semaphore_feedback_cmd_alloc(dev, sem->feedback.slot);
++      if (!sfb_cmd)
++         return NULL;
++
++      vn_feedback_set_counter(sfb_cmd->src_slot, counter);
+ 
+       simple_mtx_lock(&sem->feedback.cmd_mtx);
+       list_add(&sfb_cmd->head, &sem->feedback.pending_cmds);
