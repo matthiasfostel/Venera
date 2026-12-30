@@ -41,9 +41,9 @@ viogpuap.exe           = 1
 DefaultDestDir = 13   ; DriverStore
 
 [Manufacturer]
-%Provider% = VENERA, NTamd64.10.0...22000
+%Provider% = VENERA, NTamd64.10.0...19041
 
-[VENERA.NTamd64.10.0...22000]
+[VENERA.NTamd64.10.0...19041]
 %Device.Desc% = VENERA_Inst, PCI\VEN_1AF4&DEV_1050&SUBSYS_11001AF4&REV_01
 
 [VENERA_Inst.NT]

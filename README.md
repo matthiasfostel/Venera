@@ -45,7 +45,7 @@ to use a QEMU launch script with SDL. Nvidia GPUs need a set of patches applied 
 
 ### Guest
 
-- Windows 11, x64. Tested on 25H2.
+- Windows 11, x64. Tested on 25H2. Windows 10 (2004 or later, build 19041), x64, installs too, with less testing.
 - Secure Boot off. Or you buy me a Windows driver certificate.
 
 
