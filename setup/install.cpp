@@ -82,7 +82,10 @@ DWORD apply_wim(const std::wstring& wim, const std::wstring& dir, const std::wst
     if (create_file && set_temporary_path && load_image && apply_image && close_handle) {
         error = 0;
         DWORD created = 0;
-        HANDLE h = create_file(wim.c_str(), GENERIC_READ, OPEN_EXISTING, 0, 0, &created);
+        // Windows 10's WIMGAPI fails with ERROR_BAD_FORMAT on a solid WIM unless it is opened with this flag, which
+        // wimgapi.h does not document.
+        constexpr DWORD kSolid = 0x20000000;
+        HANDLE h = create_file(wim.c_str(), GENERIC_READ, OPEN_EXISTING, kSolid, 0, &created);
         HANDLE image = nullptr;
         if (!h || !set_temporary_path(h, temp.c_str()) || !(image = load_image(h, 1)) ||
             !apply_image(image, dir.c_str(), 0))
